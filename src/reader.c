@@ -1,0 +1,378 @@
+/* reader.c -- see reader.h.
+ *
+ * Keys while reading:
+ *   Space, Right, Down, PgDn   the next page      Left, Up, PgUp   the one before
+ *   Home, End    the first page, the last         C   contents
+ *   G   go to a page          I   light on dark, or dark on light
+ *   + and -   bigger and smaller text             Esc   back to the list
+ * ("/" is kept for finding words, later.)
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "book.h"
+#include "layout.h"
+#include "pf.h"
+#include "pp.h"
+#include "reader.h"
+
+#define RGB(r, g, b) ((uint16_t)(((r) >> 3) << 11 | ((g) >> 2) << 5 | ((b) >> 3)))
+#define SETTINGS_PATH BOOK_DIR "/settings"
+#define SAVE_AFTER 2000		/* ms after turning a page, the place is kept */
+
+static const colours_t dark = { RGB(12, 12, 12), RGB(225, 225, 225), RGB(120, 120, 120) };
+static const colours_t light = { RGB(245, 244, 238), RGB(24, 24, 24), RGB(110, 110, 110) };
+
+static int size = 0;
+static bool inverted = false;	/* dark text on light */
+
+/* ---- little files ---- */
+
+static bool read_small(const char *path, char *buf, int cap)
+{
+	pf_t *f = pf_open(path, false);
+	if (!f) return false;
+	int n = pf_read(f, buf, cap - 1);
+	pf_close(f);
+	if (n < 0) return false;
+	buf[n] = 0;
+	return true;
+}
+
+/* written whole, then put in place: a power cut leaves the old one or the new */
+static void write_small(const char *path, const char *text)
+{
+	char tmp[300];
+	snprintf(tmp, sizeof tmp, "%s.new", path);
+	pf_t *f = pf_open(tmp, true);
+	if (!f) return;
+	bool ok = pf_write(f, text, (int)strlen(text));
+	if (pf_close(f) && ok) pf_rename(tmp, path);
+	else pf_remove(tmp);
+}
+
+static void load_settings(void)
+{
+	char b[64];
+	if (!read_small(SETTINGS_PATH, b, sizeof b)) return;
+	int s = 0, i = 0;
+	if (sscanf(b, "size=%d invert=%d", &s, &i) == 2) { size = s == 1; inverted = i == 1; }
+}
+
+static void save_settings(void)
+{
+	char b[64];
+	snprintf(b, sizeof b, "size=%d invert=%d\n", size, inverted);
+	write_small(SETTINGS_PATH, b);
+}
+
+bool reader_last(char *path, int cap)
+{
+	if (!read_small(LAST_PATH, path, cap)) return false;
+	path[strcspn(path, "\r\n")] = 0;
+	uint32_t sz, st;
+	return path[0] && pf_stat(path, &sz, &st);
+}
+
+/* ---- the screen ---- */
+
+static colours_t col(void) { return inverted ? light : dark; }
+
+/* a message in the middle of the screen, with a bar if permille >= 0 */
+static void message(const char *line1, const char *line2, int permille)
+{
+	colours_t c = col();
+	int h = body_height(0);
+	fill_rect(0, 0, SCR, SCR, c.bg);
+	int y = SCR / 2 - h - 6;
+	int w = text_width(line1, (int)strlen(line1), true, 0);
+	draw_text(w < SCR - 16 ? (SCR - w) / 2 : 8, y, h, SCR - 16, line1, true, 0, c.fg, c.bg);
+	if (line2) {
+		w = text_width(line2, (int)strlen(line2), true, 0);
+		draw_text(w < SCR - 16 ? (SCR - w) / 2 : 8, y + h + 4, h, SCR - 16, line2, true, 0, c.dim, c.bg);
+	}
+	if (permille >= 0) {
+		int bw = 200, x = (SCR - bw) / 2, by = y + 2 * h + 16;
+		fill_rect(x, by, bw, 4, c.dim == dark.dim ? RGB(50, 50, 50) : RGB(215, 215, 210));
+		fill_rect(x, by, bw * permille / 1000, 4, c.fg);
+	}
+}
+
+static const char *progress_what;
+static uint32_t progress_last;
+static void progress(int permille)
+{
+	uint32_t now = pp_ms();
+	if (permille < 1000 && now - progress_last < 150) return;	/* the screen's slower than the card */
+	progress_last = now;
+	message(progress_what, NULL, permille);
+}
+
+typedef struct {
+	book_t b;
+	layout_t l;
+	int page;
+	uint32_t turned;	/* when the page was last turned (for keeping the place) */
+	bool unsaved;
+} rd_t;
+
+static void header(rd_t *r)
+{
+	colours_t c = col();
+	int sh = small_height();
+	int i = book_toc_at(&r->b, SPOT_POS(r->l.pages[r->page]));
+	const char *t = i >= 0 ? r->b.toc[i].title : r->b.title;
+	fill_rect(0, 0, SCR, 3, c.bg);
+	draw_text(0, 3, sh + 2, 8, "", false, 0, c.dim, c.bg);
+	draw_text(8, 3, sh + 2, SCR - 8, t, false, 0, c.dim, c.bg);
+	fill_rect(0, 3 + sh + 2, SCR, TEXT_TOP - 3 - sh - 2, c.bg);
+}
+
+static void footer(rd_t *r, const char *prompt)
+{
+	colours_t c = col();
+	int sh = small_height();
+	int y = TEXT_BOTTOM + 4;
+	/* how far through: a thin line across */
+	int done = r->l.npages > 1 ? (SCR - 16) * (r->page + 1) / r->l.npages : SCR - 16;
+	fill_rect(0, TEXT_BOTTOM, SCR, 2, c.bg);
+	fill_rect(0, TEXT_BOTTOM + 2, 8, 2, c.bg);
+	fill_rect(8, TEXT_BOTTOM + 2, done, 2, c.dim);
+	fill_rect(8 + done, TEXT_BOTTOM + 2, SCR - 16 - done, 2, inverted ? RGB(220, 220, 214) : RGB(40, 40, 40));
+	fill_rect(SCR - 8, TEXT_BOTTOM + 2, 8, 2, c.bg);
+	char left[48], clock[8];
+	if (prompt) snprintf(left, sizeof left, "%s", prompt);
+	else snprintf(left, sizeof left, "Page %d of %d", r->page + 1, r->l.npages);
+	int w = draw_text(0, y, sh + 2, 8, "", false, 0, c.dim, c.bg);
+	(void)w;
+	draw_text(8, y, sh + 2, 200, left, false, 0, prompt ? c.fg : c.dim, c.bg);
+	if (pp_clock(clock)) {
+		int cw = text_width(clock, (int)strlen(clock), false, 0);
+		draw_text(208, y, sh + 2, SCR - 208 - 8 - cw, "", false, 0, c.dim, c.bg);
+		draw_text(SCR - 8 - cw, y, sh + 2, cw + 8, clock, false, 0, c.dim, c.bg);
+	} else draw_text(208, y, sh + 2, SCR - 208, "", false, 0, c.dim, c.bg);
+	int bottom = y + sh + 2;
+	if (bottom < SCR) fill_rect(0, bottom, SCR, SCR - bottom, c.bg);
+}
+
+static void show(rd_t *r)
+{
+	r->l.c = col();
+	header(r);
+	lay_draw(&r->l, r->page);
+	footer(r, NULL);
+}
+
+/* ---- the place in the book ---- */
+
+static void place_path(rd_t *r, char *out, int cap) { book_kept_path(r->b.path, ".pos", out, cap); }
+
+static void save_place(rd_t *r)
+{
+	char path[300], b[32];
+	place_path(r, path, sizeof path);
+	snprintf(b, sizeof b, "%lu\n", (unsigned long)SPOT_POS(r->l.pages[r->page]));
+	write_small(path, b);
+	r->unsaved = false;
+}
+
+static uint32_t load_place(rd_t *r)
+{
+	char path[300], b[32];
+	place_path(r, path, sizeof path);
+	if (!read_small(path, b, sizeof b)) return 0;
+	return (uint32_t)strtoul(b, NULL, 10);
+}
+
+static void turn_to(rd_t *r, int p)
+{
+	if (p < 0) p = 0;
+	if (p >= r->l.npages) p = r->l.npages - 1;
+	if (p == r->page) return;
+	r->page = p;
+	r->turned = pp_ms();
+	r->unsaved = true;
+	show(r);
+}
+
+static bool count_pages(rd_t *r)
+{
+	char what[64];
+	snprintf(what, sizeof what, "Counting pages");
+	progress_what = what;
+	progress_last = 0;
+	return lay_count(&r->l, progress);
+}
+
+/* ---- contents ---- */
+
+static void contents(rd_t *r)
+{
+	if (r->b.ntoc == 0) {
+		footer(r, "This book has no contents list.");
+		pp_key(1500);
+		footer(r, NULL);
+		return;
+	}
+	colours_t c = col();
+	int h = body_height(0), top = TEXT_TOP + 4, rows = (TEXT_BOTTOM - top) / h;
+	int here = book_toc_at(&r->b, SPOT_POS(r->l.pages[r->page]));
+	int cur = here < 0 ? 0 : here, first = cur - rows / 2;
+	uint16_t hi = inverted ? RGB(210, 220, 235) : RGB(45, 60, 85);
+	for (;;) {
+		if (first > r->b.ntoc - rows) first = r->b.ntoc - rows;
+		if (first < 0) first = 0;
+		if (cur < first) first = cur;
+		if (cur >= first + rows) first = cur - rows + 1;
+		int sh = small_height();
+		fill_rect(0, 0, SCR, 3, c.bg);
+		draw_text(8, 3, sh + 2, SCR - 8, "Contents", false, 0, c.dim, c.bg);
+		fill_rect(0, 3, 8, sh + 2, c.bg);
+		fill_rect(0, 3 + sh + 2, SCR, top - 3 - sh - 2, c.bg);
+		for (int i = 0; i < rows; i++) {
+			int e = first + i, y = top + i * h;
+			if (e >= r->b.ntoc) { fill_rect(0, y, SCR, h, c.bg); continue; }
+			uint16_t bg = e == cur ? hi : c.bg;
+			uint16_t fg = e == here ? c.fg : c.fg;
+			char num[12];
+			snprintf(num, sizeof num, "%d", lay_page_of(&r->l, r->b.toc[e].pos) + 1);
+			int nw = text_width(num, (int)strlen(num), false, 0);
+			int ind = 8 + 14 * r->b.toc[e].level;
+			if (ind > 120) ind = 120;
+			fill_rect(0, y, ind, h, bg);
+			int tw = draw_text(ind, y, h, SCR - ind - nw - 20, r->b.toc[e].title, true, 0, fg, bg);
+			(void)tw;
+			draw_text(SCR - nw - 20, y, h, nw + 20, "", false, 0, c.dim, bg);
+			draw_text(SCR - nw - 8, y, h, nw + 8, num, false, 0, e == here ? c.fg : c.dim, bg);
+			if (e == here) fill_rect(2, y + 3, 3, h - 6, c.fg);	/* the chapter you're in */
+		}
+		int y = top + rows * h;
+		if (y < TEXT_BOTTOM) fill_rect(0, y, SCR, TEXT_BOTTOM - y, c.bg);
+		footer(r, "Enter: go there    Esc: back");
+		int k = pp_key(-1);
+		switch (k) {
+		case K_UP: if (cur > 0) cur--; break;
+		case K_DOWN: if (cur < r->b.ntoc - 1) cur++; break;
+		case K_PGUP: case K_LEFT: cur -= rows; if (cur < 0) cur = 0; break;
+		case K_PGDN: case K_RIGHT: case ' ': cur += rows; if (cur >= r->b.ntoc) cur = r->b.ntoc - 1; break;
+		case K_HOME: cur = 0; break;
+		case K_END: cur = r->b.ntoc - 1; break;
+		case K_ENTER: {
+			int p = lay_page_of(&r->l, r->b.toc[cur].pos);
+			/* the page holding the entry's start, unless that start is a page's own start */
+			r->page = -1;
+			turn_to(r, p);
+			return;
+		}
+		case K_ESC: case 'c': case 'C': show(r); return;
+		}
+	}
+}
+
+/* ---- go to a page ---- */
+
+static void go_to(rd_t *r)
+{
+	char digits[8] = "";
+	int n = 0;
+	for (;;) {
+		char prompt[64];
+		snprintf(prompt, sizeof prompt, "Go to page: %s_  (of %d)", digits, r->l.npages);
+		footer(r, prompt);
+		int k = pp_key(-1);
+		if (k >= '0' && k <= '9' && n < 6) { digits[n++] = (char)k; digits[n] = 0; }
+		else if (k == K_BS && n) digits[--n] = 0;
+		else if (k == K_ENTER) {
+			if (n) turn_to(r, atoi(digits) - 1);
+			footer(r, NULL);
+			return;
+		} else if (k == K_ESC || k == 'g' || k == 'G') { footer(r, NULL); return; }
+	}
+}
+
+/* ---- reading ---- */
+
+int reader_run(const char *path)
+{
+	static rd_t rd;
+	rd_t *r = &rd;
+	memset(r, 0, sizeof *r);
+	load_settings();
+	r->l.c = col();
+	const char *name = strrchr(path, '/');
+	char what[80];
+	snprintf(what, sizeof what, "Preparing %s", name ? name + 1 : path);
+	progress_what = what;
+	progress_last = 0;
+	message("Opening the book", NULL, -1);
+	const char *err = book_open(&r->b, path, progress);
+	if (err) {
+		message(err, "Press any key.", -1);
+		pp_key(-1);
+		return 0;
+	}
+	write_small(LAST_PATH, path);
+	r->l.b = &r->b;
+	r->l.size = size;
+	if (!count_pages(r)) {
+		message("There isn't enough memory for this book.", "Press any key.", -1);
+		pp_key(-1);
+		book_close(&r->b);
+		return 0;
+	}
+	r->page = lay_page_of(&r->l, load_place(r));
+	show(r);
+	uint32_t clock_shown = pp_ms();
+	for (;;) {
+		int wait = 1000;
+		if (r->unsaved) {
+			int left = (int)(SAVE_AFTER - (pp_ms() - r->turned));
+			if (left <= 0) { save_place(r); continue; }
+			if (left < wait) wait = left;
+		}
+		int k = pp_key(wait);
+		if (k == K_NONE) {
+			if (pp_ms() - clock_shown >= 30000) { footer(r, NULL); clock_shown = pp_ms(); }
+			continue;
+		}
+		switch (k) {
+		case ' ': case K_RIGHT: case K_DOWN: case K_PGDN: case K_ENTER: turn_to(r, r->page + 1); break;
+		case K_LEFT: case K_UP: case K_PGUP: case K_BS: turn_to(r, r->page - 1); break;
+		case K_HOME: turn_to(r, 0); break;
+		case K_END: turn_to(r, r->l.npages - 1); break;
+		case 'c': case 'C': contents(r); break;
+		case 'g': case 'G': go_to(r); break;
+		case 'i': case 'I': inverted = !inverted; save_settings(); show(r); break;
+		case '+': case '=': case '-': case '_': {
+			int want = k == '+' || k == '=';
+			if (want == size) break;
+			uint32_t pos = SPOT_POS(r->l.pages[r->page]);
+			size = want;
+			r->l.size = size;
+			save_settings();
+			if (!count_pages(r)) {
+				size = !want;
+				r->l.size = size;
+				count_pages(r);
+			}
+			r->page = lay_page_of(&r->l, pos);
+			show(r);
+			break;
+		}
+		case K_SHOT: {
+			const char *n = pp_screenshot();
+			char m[64];
+			snprintf(m, sizeof m, n ? "Saved %s" : "The screenshot wasn't saved.", n);
+			footer(r, m);
+			pp_key(1500);
+			footer(r, NULL);
+			break;
+		}
+		case K_ESC:
+			save_place(r);
+			lay_free(&r->l);
+			book_close(&r->b);
+			return 0;
+		}
+	}
+}
