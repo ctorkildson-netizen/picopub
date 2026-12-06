@@ -458,7 +458,7 @@ static void help(rd_t *r)
 		{ "Left, Up", "page before" },
 		{ "Home, End", "first page, last page" },
 		{ "C", "contents" },
-		{ "<  >", "ten pages back, on" },
+		{ "<  >", "10 pages back, forward" },
 		{ "G", "go to a page" },
 		{ "/", "find words (again: next)" },
 		{ "+ and -", "text size" },
