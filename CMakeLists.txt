@@ -30,7 +30,7 @@ target_include_directories(picopub PRIVATE
     ${MODULES}/picocalc-shell/include)
 # miniz: reading zip files only
 target_compile_definitions(picopub PRIVATE PICO_MALLOC_PANIC=0
-    MINIZ_NO_STDIO MINIZ_NO_TIME MINIZ_NO_DEFLATE_APIS MINIZ_NO_ARCHIVE_WRITING_APIS)
+    MINIZ_NO_STDIO MINIZ_NO_TIME MINIZ_NO_DEFLATE_APIS)
 pico_set_program_name(picopub "picopub")
 pico_enable_stdio_uart(picopub 0)
 pico_enable_stdio_usb(picopub 0)

@@ -145,8 +145,16 @@ typedef struct {
 typedef struct {
 	layout_t *l;
 	src_t src;
-	bool no_bold;
+	uint8_t flags;		/* the book's BOOK_NO_BOLD, BOOK_FLIP_ITALIC */
 } lay_t;
+
+/* the style a character is shown in */
+static int shown(const lay_t *L, int st)
+{
+	if (L->flags & BOOK_NO_BOLD) st &= ~ST_BOLD;
+	if (L->flags & BOOK_FLIP_ITALIC) st ^= ST_ITAL;
+	return st & 3;
+}
 
 /* Lay out one line from pos, with style *st, for a paragraph of kind
    (0, or K_H1..K_H3), the first indent pixels in.  Returns where the next
@@ -172,7 +180,7 @@ static uint32_t lay_line(lay_t *L, uint32_t pos, int *st, int kind, int indent, 
 		if (c == K_BON) { s |= ST_BOLD; pos++; continue; }
 		if (c == K_BOFF) { s &= ~ST_BOLD; pos++; continue; }
 		if (c < 32) { pos++; continue; }
-		const rfont_t *f = hf ? hf : body_face(size, L->no_bold ? (s & ST_ITAL) : s);
+		const rfont_t *f = hf ? hf : body_face(size, shown(L, s));
 		int a = glyph(f, (uint8_t)c)->adv4;
 		if (c == ' ') {
 			if (ln->n == 0) { pos++; continue; }	/* no space at a line's start */
@@ -205,7 +213,7 @@ static uint32_t lay_line(lay_t *L, uint32_t pos, int *st, int kind, int indent, 
 		ln->n--;
 		x4 = 0;
 		for (int i = 0; i < ln->n; i++) {
-			const rfont_t *f = hf ? hf : body_face(size, L->no_bold ? (ln->st[i] & ST_ITAL) : ln->st[i]);
+			const rfont_t *f = hf ? hf : body_face(size, shown(L, ln->st[i]));
 			x4 += glyph(f, ln->ch[i])->adv4;
 		}
 		x4 += indent * 4;
@@ -225,7 +233,7 @@ static void draw_line(lay_t *L, const line_t *ln, int kind, int indent, int y, i
 	int top = hf ? lh - fh - 1 : (lh - fh) / 2;
 	int x4 = (MARGIN + (kind ? (WIDTH - ln->width) / 2 : indent)) * 4;
 	for (int i = 0; i < ln->n; i++) {
-		const rfont_t *f = hf ? hf : body_face(size, L->no_bold ? (ln->st[i] & ST_ITAL) : ln->st[i]);
+		const rfont_t *f = hf ? hf : body_face(size, shown(L, ln->st[i]));
 		if (ln->ch[i] != ' ') draw_glyph(f, ln->ch[i], x4, top, SCR, lh, l->c.fg, l->c.bg);
 		x4 += glyph(f, ln->ch[i])->adv4;
 	}
@@ -394,7 +402,7 @@ bool lay_count(layout_t *l, void (*progress)(int))
 	int cap = 256;
 	l->pages = malloc((size_t)cap * 4);
 	if (!l->pages) return false;
-	lay_t L = { .l = l, .src = { .f = l->b->f, .len = l->b->len }, .no_bold = l->b->flags & BOOK_NO_BOLD };
+	lay_t L = { .l = l, .src = { .f = l->b->f, .len = l->b->len }, .flags = l->b->flags };
 	spot_t s = SPOT(0, ST_NOIND);	/* a book's first paragraph isn't indented */
 	int last = -1;
 	do {
@@ -435,7 +443,7 @@ int lay_page_of(const layout_t *l, uint32_t pos)
 void lay_draw(layout_t *l, int p)
 {
 	if (p < 0 || p >= l->npages) return;
-	lay_t L = { .l = l, .src = { .f = l->b->f, .len = l->b->len }, .no_bold = l->b->flags & BOOK_NO_BOLD };
+	lay_t L = { .l = l, .src = { .f = l->b->f, .len = l->b->len }, .flags = l->b->flags };
 	uint32_t stop = p + 1 < l->npages ? SPOT_POS(l->pages[p + 1]) : l->b->len;
 	lay_page(&L, l->pages[p], stop);
 }

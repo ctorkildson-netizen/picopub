@@ -16,6 +16,10 @@ PicoPub opens the last book you read, at the page you were on. Esc goes to the l
 
 To start reading as soon as the PicoCalc is switched on, put `picopub` as the last line of `/etc/profile`.
 
+## Naming your books
+
+The list shows the first 24 characters of each file's name, and sorts by name, so a consistent pattern helps: **Author - Title** (`Gibson, William - Neuromancer.epub`), with a series number if you like (`Wells, Martha - Murderbot 1 - All Systems Red.epub`). The panel on the right shows the whole title, when you last read the book, and the page you reached.
+
 ## Keys
 
 | Key | What it does |
@@ -30,7 +34,7 @@ To start reading as soon as the PicoCalc is switched on, put `picopub` as the la
 | Shift+F5 | screenshot to `/screenshots` |
 | Esc | back to the list of books |
 
-Your place is saved two seconds after each page turn, so you can just switch the PicoCalc off.
+Your place is saved two seconds after each page turn, so you can just switch the PicoCalc off. If you forget, PicoPub switches it off after ten minutes without a key press. (This needs keyboard firmware that supports switching off, BIOS 1.4 or later. Without it, PicoPub stays on.)
 
 ## What it does with a book
 

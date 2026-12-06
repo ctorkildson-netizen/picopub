@@ -33,7 +33,7 @@ struct writer {
 	int hn;
 	uint32_t hstart;	/* where the paragraph in hand began */
 	char title[TITLE_MAX + 1];
-	uint32_t unknown, letters, bold_letters;
+	uint32_t unknown, letters, bold_letters, ital_letters;
 	bool guess;		/* ordinary paragraphs may be headings: see w_guess_headings */
 	bool holding;		/* the paragraph in hand is in hold[], not yet kept */
 	uint8_t hold[HOLD];
@@ -74,7 +74,10 @@ static int heading_words(const uint8_t *s, int n, char *title, int *tn)
 {
 	char t[HOLD + 1];
 	int k = 0;
-	for (int i = 0; i < n; i++) if (s[i] >= ' ' || s[i] == '\t') t[k++] = (char)s[i];
+	for (int i = 0; i < n; i++) {
+		if (s[i] == 0xA0 || s[i] == '\t') { if (k && t[k - 1] != ' ') t[k++] = ' '; }	/* no-break spaces too */
+		else if (s[i] >= ' ') t[k++] = (char)s[i];
+	}
 	t[k] = 0;
 	*tn = k;
 	memcpy(title, t, (size_t)k);
@@ -150,7 +153,7 @@ void w_char(writer_t *w, unsigned cp)
 	if (cp == 0xA0 && !w->in_para) { w->blank = true; return; }
 	if (n < 0) { b[0] = '?'; n = 1; w->unknown++; }
 	start_para(w);
-	if (cp >= 'A') { w->letters++; if (w->bold > 0) w->bold_letters++; }
+	if (cp >= 'A') { w->letters++; if (w->bold > 0) w->bold_letters++; if (w->ital > 0) w->ital_letters++; }
 	if (w->space) {
 		put(w, ' ');
 		if (w->kind && w->hn < TITLE_MAX) w->hbuf[w->hn++] = ' ';
@@ -412,6 +415,8 @@ static const char *convert(const char *path, const char *tmp, uint32_t size, uin
 		head[4] = BOOK_VERSION;
 		/* bold all through (a careless conversion) isn't worth showing */
 		head[5] = w->bold_letters * 2 > w->letters ? BOOK_NO_BOLD : 0;
+		/* nor italic: a printer sets emphasis in italic text upright */
+		if (w->ital_letters * 10 > w->letters * 7) head[5] |= BOOK_FLIP_ITALIC;
 		put32(head + 8, w->len);
 		put32(head + 12, toc_off);
 		put32(head + 16, (uint32_t)ntoc);

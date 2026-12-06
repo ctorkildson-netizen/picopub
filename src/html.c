@@ -20,7 +20,12 @@ struct html {
 	char raw[8];		/* inside <style> or <script>: the name that ends it */
 	int pre;		/* inside <pre> */
 	uint32_t last_pic;	/* the text's length after the last [illustration] */
+	int unwrap;		/* a printed line's length, or 0: see html_unwrap */
+	int p_len;		/* characters in the <p> in hand */
+	bool joined;		/* the last <p> was a full line: carry on with this one */
 };
+
+void html_unwrap(html_t *h, int line_len) { h->unwrap = line_len; }
 
 html_t *html_new(writer_t *w, void (*on_id)(void *, const char *), void *ctx)
 {
@@ -191,7 +196,18 @@ static void do_tag(html_t *h)
 		w_para(w, close || self ? 0 : lv == 1 ? K_H1 : lv == 2 ? K_H2 : K_H3);
 		return;
 	}
-	if (is(name, blocks)) { w_para(w, 0); return; }
+	if (h->unwrap && !strcmp(name, "p") && !self) {
+		if (!close) {			/* a line starts */
+			if (!h->joined) w_para(w, 0);
+			h->joined = false;
+			h->p_len = 0;
+		} else if (h->p_len * 4 >= h->unwrap * 3) {	/* a full line: the paragraph goes on */
+			w_char(w, ' ');
+			h->joined = true;
+		} else w_para(w, 0);
+		return;
+	}
+	if (is(name, blocks)) { h->joined = false; w_para(w, 0); return; }
 	if (!strcmp(name, "br")) { if (!close) w_br(w); return; }
 	if (!strcmp(name, "hr")) { if (!close) w_gap(w); return; }
 	if (!strcmp(name, "pre")) { w_para(w, 0); h->pre += close ? -1 : 1; if (h->pre < 0) h->pre = 0; return; }
@@ -213,6 +229,8 @@ void html_cp(void *hv, unsigned cp)
 		if (h->skip || h->raw[0]) return;
 		if (cp == '&') { h->state = S_ENTITY; h->ne = 0; return; }
 		if (h->pre && cp == '\n') { w_br(h->w); return; }
+		if (cp > ' ' && cp != 0xA0) h->p_len++;
+		else if (h->p_len) h->p_len++;
 		w_char(h->w, cp);
 		return;
 	case S_TAG:
@@ -254,4 +272,50 @@ void html_end(html_t *h)
 	if (!h) return;
 	w_para(h->w, 0);
 	free(h);
+}
+
+/* ---- printed lines as paragraphs ---- */
+
+void html_lines_start(html_lines_t *c) { memset(c, 0, sizeof *c); }
+
+void html_lines_feed(html_lines_t *c, const uint8_t *p, int n)
+{
+	for (int i = 0; i < n; i++) {
+		uint8_t b = p[i];
+		if (c->state == 1) {			/* in a tag: its name's first letters */
+			if (b == '>') {
+				c->name[c->nn < 3 ? c->nn : 3] = 0;
+				if (!strcmp(c->name, "p") || !strncmp(c->name, "p ", 2)) { c->in_p = true; c->len = 0; c->space = false; }
+				else if (!strcmp(c->name, "/p")) {
+					if (c->in_p) { c->hist[c->len < 127 ? c->len : 127]++; c->n++; }
+					c->in_p = false;
+				}
+				c->state = 0;
+			} else if (c->nn < 3) c->name[c->nn++] = (char)(b >= 'A' && b <= 'Z' ? b + 32 : (b == '\t' || b == '\n' || b == '\r' ? ' ' : b));
+			else if (c->nn == 3) { c->name[3] = 0; c->nn = 4; }
+			continue;
+		}
+		if (c->state == 2) { if (b == ';') c->state = 0; continue; }	/* an entity: one character */
+		if (b == '<') { c->state = 1; c->nn = 0; continue; }
+		if (!c->in_p) continue;
+		if (b == '&') { c->state = 2; c->len++; continue; }
+		if (b == ' ' || b == '\t' || b == '\n' || b == '\r') { if (c->len && !c->space) { c->len++; c->space = true; } continue; }
+		if ((b & 0xC0) != 0x80) { c->len++; c->space = false; }
+	}
+}
+
+int html_line_length(const html_lines_t *c)
+{
+	/* most paragraphs between 40 and 100 characters, and plenty of them */
+	if (c->n < 40) return 0;
+	int lines = 0, nonempty = c->n - c->hist[0] - c->hist[1];
+	for (int i = 40; i <= 100; i++) lines += c->hist[i];
+	if (nonempty <= 0 || lines * 10 < nonempty * 7) return 0;
+	/* the typical full line: the length 80% of lines are no longer than */
+	int seen = 0;
+	for (int i = 2; i < 128; i++) {
+		seen += c->hist[i];
+		if (seen * 10 >= nonempty * 8) return i;
+	}
+	return 0;
 }

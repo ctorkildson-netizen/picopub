@@ -11,6 +11,10 @@
    read. */
 int reader_run(const char *path);
 
+/* Draw what's known about a book in a size x size square at (x, y), for
+   the list: its title, when it was last read, and the page reached. */
+void reader_describe(const char *path, int x, int y, int size);
+
 /* the last book read, or false */
 bool reader_last(char *path, int cap);
 

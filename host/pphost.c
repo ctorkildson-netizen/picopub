@@ -49,6 +49,8 @@ static void write_pic(void)
 const char *pp_screenshot(void) { write_pic(); return "host-pic"; }
 uint32_t pp_ms(void) { return now; }
 bool pp_clock(char out[8]) { strcpy(out, "14:05"); return true; }
+bool pp_date(char out[16]) { strcpy(out, "5 Dec 2026"); return true; }
+bool pp_power_off(void) { printf("power off\n"); write_pic(); longjmp(done, 1); }
 
 int pp_key(int ms)
 {

@@ -78,6 +78,25 @@ bool pp_clock(char out[8])
 	return true;
 }
 
+bool pp_date(char out[16])
+{
+	int64_t utc_ms;
+	int offset;
+	if (!picocalc_shell_time(&utc_ms, &offset)) return false;
+	time_t t = (time_t)(utc_ms / 1000) + (time_t)offset * 60;
+	struct tm tm;
+	gmtime_r(&t, &tm);
+	static const char *const mon[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+	snprintf(out, 16, "%d %s %d", tm.tm_mday, mon[tm.tm_mon], tm.tm_year + 1900);
+	return true;
+}
+
+bool pp_power_off(void)
+{
+	if (!sb_is_power_off_supported()) return false;
+	return sb_write_power_off_delay(1);
+}
+
 const char *pp_screenshot(void)
 {
 	static char saved[64];
@@ -135,6 +154,7 @@ int main(void)
 
 	static const picker_style_t style = {
 		.title = "PicoPub", .filter = is_book, .noun = "book", .nouns = "books",
+		.preview = reader_describe,
 	};
 	char dir[PICKER_PATH] = "/books", path[PICKER_PATH], start[PICKER_PATH] = "";
 	FILINFO fi;

@@ -478,10 +478,24 @@ const char *conv_epub(writer_t *w, pf_t *src)
 		uint32_t start = w_text_len(w);
 		for (int k = 0; k < e->ntoc; k++)
 			if (e->toc_file[k] == i && !e->toc_frag[k]) w_mark(w, k);
+		/* first, are its paragraphs really printed lines? */
+		int line_len = 0;
 		mz_zip_reader_extract_iter_state *it = mz_zip_reader_extract_iter_new(&e->zip, (mz_uint)index[i], 0);
+		if (!it) continue;
+		html_lines_t *lc = malloc(sizeof *lc);
+		if (lc) {
+			html_lines_start(lc);
+			size_t k;
+			while ((k = mz_zip_reader_extract_iter_read(it, buf, sizeof buf)) > 0) html_lines_feed(lc, buf, (int)k);
+			line_len = html_line_length(lc);
+			free(lc);
+		}
+		mz_zip_reader_extract_iter_free(it);
+		it = mz_zip_reader_extract_iter_new(&e->zip, (mz_uint)index[i], 0);
 		if (!it) continue;
 		html_t *h = html_new(w, on_id, e);
 		if (!h) { mz_zip_reader_extract_iter_free(it); err = "There isn't enough memory."; break; }
+		html_unwrap(h, line_len);
 		dec_t d;
 		dec_start(&d, DEC_GUESS);
 		size_t n;

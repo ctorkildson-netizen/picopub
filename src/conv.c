@@ -9,14 +9,25 @@
 
 const char *conv_htm(writer_t *w, pf_t *src)
 {
+	uint8_t buf[2048];
+	int n;
+	/* first, are its paragraphs really printed lines? (see html_unwrap) */
+	html_lines_t *lc = malloc(sizeof *lc);
+	int line_len = 0;
+	if (lc) {
+		html_lines_start(lc);
+		while ((n = pf_read(src, buf, sizeof buf)) > 0) html_lines_feed(lc, buf, n);
+		line_len = html_line_length(lc);
+		free(lc);
+		pf_seek(src, 0);
+	}
 	html_t *h = html_new(w, NULL, NULL);
 	if (!h) return "There isn't enough memory.";
+	html_unwrap(h, line_len);
 	w_guess_headings(w, true);
 	dec_t d;
 	dec_start(&d, DEC_GUESS);
-	uint8_t buf[2048];
 	uint32_t size = pf_size(src), done = 0;
-	int n;
 	while ((n = pf_read(src, buf, sizeof buf)) > 0) {
 		dec_bytes(&d, buf, n, html_cp, h);
 		done += (uint32_t)n;

@@ -19,6 +19,7 @@
 #define RGB(r, g, b) ((uint16_t)(((r) >> 3) << 11 | ((g) >> 2) << 5 | ((b) >> 3)))
 #define SETTINGS_PATH BOOK_DIR "/settings"
 #define SAVE_AFTER 2000		/* ms after turning a page, the place is kept */
+#define IDLE_OFF (10 * 60 * 1000)	/* ms with no key before switching off */
 
 static const colours_t dark = { RGB(12, 12, 12), RGB(225, 225, 225), RGB(120, 120, 120) };
 static const colours_t light = { RGB(245, 244, 238), RGB(24, 24, 24), RGB(110, 110, 110) };
@@ -167,13 +168,66 @@ static void show(rd_t *r)
 
 static void place_path(rd_t *r, char *out, int cap) { book_kept_path(r->b.path, ".pos", out, cap); }
 
+/* the .pos file: the place, then "page pages", the day, and the title */
 static void save_place(rd_t *r)
 {
-	char path[300], b[32];
+	char path[300], b[200], day[16] = "";
 	place_path(r, path, sizeof path);
-	snprintf(b, sizeof b, "%lu\n", (unsigned long)SPOT_POS(r->l.pages[r->page]));
+	pp_date(day);
+	snprintf(b, sizeof b, "%lu\n%d %d\n%s\n%s\n", (unsigned long)SPOT_POS(r->l.pages[r->page]),
+		r->page + 1, r->l.npages, day, r->b.title);
 	write_small(path, b);
 	r->unsaved = false;
+}
+
+void reader_describe(const char *path, int x, int y, int size)
+{
+	uint16_t bg = 0x10A2, fg = RGB(230, 230, 230), dim = RGB(140, 140, 140);
+	int h = small_height() + 2, w = size - 8, line = 0, rows = size / h;
+	char kept[300], b[200], title[TITLE_MAX + 1] = "", day[16] = "";
+	int page = 0, pages = 0;
+	book_kept_path(path, ".pos", kept, sizeof kept);
+	bool opened = read_small(kept, b, sizeof b);
+	if (opened) {
+		char *l2 = strchr(b, '\n'), *l3 = l2 ? strchr(l2 + 1, '\n') : NULL, *l4 = l3 ? strchr(l3 + 1, '\n') : NULL;
+		if (l2) sscanf(l2 + 1, "%d %d", &page, &pages);
+		if (l3 && l4) { int n = (int)(l4 - l3 - 1); if (n > 15) n = 15; memcpy(day, l3 + 1, (size_t)n); day[n] = 0; }
+		if (l4) { snprintf(title, sizeof title, "%s", l4 + 1); title[strcspn(title, "\n")] = 0; }
+	}
+	if (!title[0]) {			/* the file's name, without its ending */
+		const char *n = strrchr(path, '/');
+		snprintf(title, sizeof title, "%s", n ? n + 1 : path);
+		char *dot = strrchr(title, '.');
+		if (dot && dot != title) *dot = 0;
+	}
+	fill_rect(x, y, size, size, bg);
+	/* the title, word-wrapped, at most rows - 3 lines */
+	const char *t = title;
+	while (*t && line < rows - 3) {
+		int n = (int)strlen(t), fit = n;
+		while (fit > 0 && text_width(t, fit, false, 0) > w) {
+			int sp = fit - 1;
+			while (sp > 0 && t[sp] != ' ') sp--;
+			fit = sp > 0 ? sp : fit - 1;
+		}
+		if (fit <= 0) fit = 1;
+		char one[TITLE_MAX + 1];
+		if (line == rows - 4 && fit < n) fit = n;	/* the last line: draw_text adds "..." */
+		memcpy(one, t, (size_t)fit);
+		one[fit] = 0;
+		draw_text(x + 4, y + 4 + line * h, h, w, one, false, 0, fg, bg);
+		line++;
+		t += fit;
+		while (*t == ' ') t++;
+	}
+	char s1[40] = "Not opened yet", s2[40] = "";
+	if (opened) {
+		snprintf(s1, sizeof s1, day[0] ? "Read %s" : "Opened before", day);
+		if (pages) snprintf(s2, sizeof s2, "Page %d of %d", page, pages);
+	}
+	int yy = y + size - 4 - 2 * h;
+	draw_text(x + 4, yy, h, w, s1, false, 0, dim, bg);
+	if (s2[0]) draw_text(x + 4, yy + h, h, w, s2, false, 0, dim, bg);
 }
 
 static uint32_t load_place(rd_t *r)
@@ -322,15 +376,24 @@ int reader_run(const char *path)
 	}
 	r->page = lay_page_of(&r->l, load_place(r));
 	show(r);
-	uint32_t clock_shown = pp_ms();
+	uint32_t clock_shown = pp_ms(), last_key = pp_ms();
 	for (;;) {
 		int wait = 1000;
+		if (pp_ms() - last_key >= IDLE_OFF) {
+			/* left on: keep the place and switch off, as a Kindle would */
+			save_place(r);
+			message("Switching off to save the battery.", "Your place is kept.", -1);
+			if (pp_power_off()) for (;;) pp_key(-1);
+			last_key = pp_ms();	/* it can't: carry on */
+			show(r);
+		}
 		if (r->unsaved) {
 			int left = (int)(SAVE_AFTER - (pp_ms() - r->turned));
 			if (left <= 0) { save_place(r); continue; }
 			if (left < wait) wait = left;
 		}
 		int k = pp_key(wait);
+		if (k != K_NONE) last_key = pp_ms();
 		if (k == K_NONE) {
 			if (pp_ms() - clock_shown >= 30000) { footer(r, NULL); clock_shown = pp_ms(); }
 			continue;
