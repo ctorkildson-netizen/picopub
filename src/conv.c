@@ -50,7 +50,7 @@ const char *conv_htm(writer_t *w, pf_t *src)
 
 #define LINE_MAX 1024
 #define SHORT_MAX 40
-#define SHORTS 64
+#define SHORTS 256
 
 typedef struct {
 	writer_t *w;
@@ -72,6 +72,7 @@ typedef struct {
 	uint32_t numbers;
 	bool page_numbers;
 	unsigned last_page;	/* the last page number left out */
+	bool sampling;		/* counting: still in the first 64 KB */
 } txt_t;
 
 static bool letter(unsigned c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= 0xC0 && c < 0x250 && c != 0xD7 && c != 0xF7); }
@@ -118,6 +119,26 @@ static bool number_only(const uint16_t *s, int n)
 	return true;
 }
 
+/* A running head: a line in capitals (at least six letters, none small),
+   perhaps with the page number before or after it.  *k and *kn: the line
+   without the number. */
+static bool head_like(const uint16_t *s, int n, const uint16_t **k, int *kn)
+{
+	while (n && ((s[n - 1] >= '0' && s[n - 1] <= '9') || s[n - 1] == ' ' || s[n - 1] == '\t')) n--;
+	int i = 0;
+	while (i < n && ((s[i] >= '0' && s[i] <= '9') || s[i] == ' ' || s[i] == '\t')) i++;
+	if (n - i < 6 || n - i > SHORT_MAX) return false;
+	int caps = 0;
+	for (int j = i; j < n; j++) {
+		if (lower(s[j])) return false;
+		if (letter(s[j])) caps++;
+	}
+	if (caps < 6) return false;
+	*k = s + i;
+	*kn = n - i;
+	return true;
+}
+
 static int short_find(txt_t *t, const uint16_t *s, int n)
 {
 	for (int i = 0; i < t->nshorts; i++)
@@ -140,8 +161,10 @@ static bool furniture(txt_t *t, const uint16_t *s, int n)
 		}
 		return false;
 	}
-	if (n > SHORT_MAX) return false;
-	int i = short_find(t, s, n);
+	const uint16_t *k;
+	int kn;
+	if (!head_like(s, n, &k, &kn)) return false;
+	int i = short_find(t, k, kn);
 	return i >= 0 && t->shorts[i].count >= 4;
 }
 
@@ -235,15 +258,19 @@ static void count_line(txt_t *t)
 	int n = t->n, i = 0;
 	while (n && (t->line[n - 1] == ' ' || t->line[n - 1] == '\t')) n--;
 	while (i < n && (t->line[i] == ' ' || t->line[i] == '\t')) i++;
-	t->lines++;
-	if (i == n) t->blank_lines++;
-	if (number_only(t->line + i, n - i)) t->numbers++;
-	else if (n - i > 0 && n - i <= SHORT_MAX) {
-		int k = short_find(t, t->line + i, n - i);
+	if (t->sampling) {			/* the first 64 KB decide the kind */
+		t->lines++;
+		if (i == n) t->blank_lines++;
+		if (number_only(t->line + i, n - i)) t->numbers++;
+	}
+	const uint16_t *hk;
+	int hn;
+	if (head_like(t->line + i, n - i, &hk, &hn)) {	/* running heads: all through */
+		int k = short_find(t, hk, hn);
 		if (k >= 0) { if (t->shorts[k].count < 255) t->shorts[k].count++; }
 		else if (t->nshorts < SHORTS) {
-			memcpy(t->shorts[t->nshorts].s, t->line + i, (size_t)(n - i) * 2);
-			t->shorts[t->nshorts].n = (uint8_t)(n - i);
+			memcpy(t->shorts[t->nshorts].s, hk, (size_t)hn * 2);
+			t->shorts[t->nshorts].n = (uint8_t)hn;
 			t->shorts[t->nshorts].count = 1;
 			t->nshorts++;
 		}
@@ -256,7 +283,7 @@ static void count_cp(void *ctx, unsigned cp)
 	txt_t *t = ctx;
 	if (cp == '\r') return;
 	if (cp == '\n') { count_line(t); return; }
-	if (cp != ' ' && cp != '\t') t->chars++;
+	if (cp != ' ' && cp != '\t' && t->sampling) t->chars++;
 	if (t->n < LINE_MAX) t->line[t->n++] = (uint16_t)(cp > 0xFFFF ? 0xFFFD : cp);
 }
 
@@ -270,9 +297,13 @@ const char *conv_txt(writer_t *w, pf_t *src)
 	dec_start(&d, DEC_GUESS);
 	int n;
 	uint32_t got = 0;
-	while (got < 65536 && (n = pf_read(src, buf, sizeof buf)) > 0) {
+	t->sampling = true;
+	uint32_t size0 = pf_size(src);
+	while ((n = pf_read(src, buf, sizeof buf)) > 0) {
 		dec_bytes(&d, buf, n, count_cp, t);
 		got += (uint32_t)n;
+		if (got >= 65536) t->sampling = false;
+		w_progress(w, size0 ? (int)((uint64_t)got * 300 / size0) : 0);	/* the first 30% */
 	}
 	uint32_t full = t->lines - t->blank_lines;
 	/* short lines, and blank ones between: the second kind */
@@ -288,7 +319,7 @@ const char *conv_txt(writer_t *w, pf_t *src)
 	while ((n = pf_read(src, buf, sizeof buf)) > 0) {
 		dec_bytes(&d, buf, n, txt_cp, t);
 		done += (uint32_t)n;
-		w_progress(w, size ? (int)((uint64_t)done * 1000 / size) : 0);
+		w_progress(w, size ? 300 + (int)((uint64_t)done * 700 / size) : 0);
 	}
 	if (t->n || t->long_line) end_line(t);
 	w_para(w, 0);

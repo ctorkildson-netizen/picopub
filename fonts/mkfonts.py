@@ -20,6 +20,10 @@ FD = '/usr/share/fonts/truetype/dejavu/'
 # looked poor on the PicoCalc's panel (a grey beside a vertical stroke lights
 # its red, green and blue stripes unevenly); smoothed headings look fine.
 FACES = [  # name, file, size, with Latin-1, crisp
+    ('r12',  'DejaVuSans.ttf', 12, True, True),
+    ('b12',  'DejaVuSans-Bold.ttf', 12, True, True),
+    ('i12',  'DejaVuSans-Oblique.ttf', 12, True, True),
+    ('bi12', 'DejaVuSans-BoldOblique.ttf', 12, True, True),
     ('r14',  'DejaVuSans.ttf', 14, True, True),
     ('b14',  'DejaVuSans-Bold.ttf', 14, True, True),
     ('i14',  'DejaVuSans-Oblique.ttf', 14, True, True),

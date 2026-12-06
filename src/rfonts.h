@@ -22,7 +22,8 @@ typedef struct {
 	const uint8_t *bits;
 } rfont_t;
 
-extern const rfont_t rfont_r14, rfont_b14, rfont_i14, rfont_bi14,
+extern const rfont_t rfont_r12, rfont_b12, rfont_i12, rfont_bi12,
+	rfont_r14, rfont_b14, rfont_i14, rfont_bi14,
 	rfont_r17, rfont_b17, rfont_i17, rfont_bi17, rfont_h20, rfont_ui11;
 
 /* the glyph for a Unicode character, or NULL if the fonts don't have it

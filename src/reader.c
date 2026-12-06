@@ -24,7 +24,7 @@
 static const colours_t dark = { RGB(12, 12, 12), RGB(225, 225, 225), RGB(120, 120, 120) };
 static const colours_t light = { RGB(245, 244, 238), RGB(24, 24, 24), RGB(110, 110, 110) };
 
-static int size = 0;
+static int size = SIZE_NORMAL;
 static bool inverted = false;	/* dark text on light */
 
 /* ---- little files ---- */
@@ -57,13 +57,14 @@ static void load_settings(void)
 	char b[64];
 	if (!read_small(SETTINGS_PATH, b, sizeof b)) return;
 	int s = 0, i = 0;
-	if (sscanf(b, "size=%d invert=%d", &s, &i) == 2) { size = s == 1; inverted = i == 1; }
+	if (sscanf(b, "text=%d invert=%d", &s, &i) == 2) { size = s >= 0 && s < SIZES ? s : SIZE_NORMAL; inverted = i == 1; }
+	else if (sscanf(b, "size=%d invert=%d", &s, &i) == 2) { size = s == 1 ? 2 : 1; inverted = i == 1; }	/* the first test build's */
 }
 
 static void save_settings(void)
 {
 	char b[64];
-	snprintf(b, sizeof b, "size=%d invert=%d\n", size, inverted);
+	snprintf(b, sizeof b, "text=%d invert=%d\n", size, inverted);
 	write_small(SETTINGS_PATH, b);
 }
 
@@ -83,14 +84,14 @@ static colours_t col(void) { return inverted ? light : dark; }
 static void message(const char *line1, const char *line2, int permille)
 {
 	colours_t c = col();
-	int h = body_height(0);
+	int h = body_height(SIZE_NORMAL);
 	fill_rect(0, 0, SCR, SCR, c.bg);
 	int y = SCR / 2 - h - 6;
-	int w = text_width(line1, (int)strlen(line1), true, 0);
-	draw_text(w < SCR - 16 ? (SCR - w) / 2 : 8, y, h, SCR - 16, line1, true, 0, c.fg, c.bg);
+	int w = text_width(line1, (int)strlen(line1), true, SIZE_NORMAL);
+	draw_text(w < SCR - 16 ? (SCR - w) / 2 : 8, y, h, SCR - 16, line1, true, SIZE_NORMAL, c.fg, c.bg);
 	if (line2) {
-		w = text_width(line2, (int)strlen(line2), true, 0);
-		draw_text(w < SCR - 16 ? (SCR - w) / 2 : 8, y + h + 4, h, SCR - 16, line2, true, 0, c.dim, c.bg);
+		w = text_width(line2, (int)strlen(line2), true, SIZE_NORMAL);
+		draw_text(w < SCR - 16 ? (SCR - w) / 2 : 8, y + h + 4, h, SCR - 16, line2, true, SIZE_NORMAL, c.dim, c.bg);
 	}
 	if (permille >= 0) {
 		int bw = 200, x = (SCR - bw) / 2, by = y + 2 * h + 16;
@@ -269,7 +270,7 @@ static void contents(rd_t *r)
 		return;
 	}
 	colours_t c = col();
-	int h = body_height(0), top = TEXT_TOP + 4, rows = (TEXT_BOTTOM - top) / h;
+	int h = body_height(SIZE_NORMAL), top = TEXT_TOP + 4, rows = (TEXT_BOTTOM - top) / h;
 	int here = book_toc_at(&r->b, SPOT_POS(r->l.pages[r->page]));
 	int cur = here < 0 ? 0 : here, first = cur - rows / 2;
 	uint16_t hi = inverted ? RGB(210, 220, 235) : RGB(45, 60, 85);
@@ -294,7 +295,7 @@ static void contents(rd_t *r)
 			int ind = 8 + 14 * r->b.toc[e].level;
 			if (ind > 120) ind = 120;
 			fill_rect(0, y, ind, h, bg);
-			int tw = draw_text(ind, y, h, SCR - ind - nw - 20, r->b.toc[e].title, true, 0, fg, bg);
+			int tw = draw_text(ind, y, h, SCR - ind - nw - 20, r->b.toc[e].title, true, SIZE_NORMAL, fg, bg);
 			(void)tw;
 			draw_text(SCR - nw - 20, y, h, nw + 20, "", false, 0, c.dim, bg);
 			draw_text(SCR - nw - 8, y, h, nw + 8, num, false, 0, e == here ? c.fg : c.dim, bg);
@@ -407,14 +408,15 @@ int reader_run(const char *path)
 		case 'g': case 'G': go_to(r); break;
 		case 'i': case 'I': inverted = !inverted; save_settings(); show(r); break;
 		case '+': case '=': case '-': case '_': {
-			int want = k == '+' || k == '=';
-			if (want == size) break;
+			int want = size + (k == '+' || k == '=' ? 1 : -1);
+			if (want < 0 || want >= SIZES) break;
+			int was = size;
 			uint32_t pos = SPOT_POS(r->l.pages[r->page]);
 			size = want;
 			r->l.size = size;
 			save_settings();
 			if (!count_pages(r)) {
-				size = !want;
+				size = was;
 				r->l.size = size;
 				count_pages(r);
 			}

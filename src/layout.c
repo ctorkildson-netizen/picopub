@@ -8,20 +8,21 @@
 #define MARGIN 8
 #define WIDTH (SCR - 2 * MARGIN)
 #define MAXL 220		/* characters on a line, at most */
-#define LAYOUT_VERSION 1
+#define LAYOUT_VERSION 2
 
 /* ---- faces ---- */
 
 static const rfont_t *body_face(int size, int st)
 {
-	static const rfont_t *const f[2][4] = {
+	static const rfont_t *const f[SIZES][4] = {
+		{ &rfont_r12, &rfont_i12, &rfont_b12, &rfont_bi12 },
 		{ &rfont_r14, &rfont_i14, &rfont_b14, &rfont_bi14 },
 		{ &rfont_r17, &rfont_i17, &rfont_b17, &rfont_bi17 },
 	};
 	return f[size][st & 3];
 }
 
-static const rfont_t *head_face(int size) { return size ? &rfont_h20 : &rfont_b17; }
+static const rfont_t *head_face(int size) { return size == 2 ? &rfont_h20 : size == 1 ? &rfont_b17 : &rfont_b14; }
 
 int body_height(int size) { return body_face(size, 0)->height + 2; }
 int small_height(void) { return rfont_ui11.height; }
@@ -251,7 +252,7 @@ static spot_t lay_page(lay_t *L, spot_t spot, uint32_t stop)
 	bool draw = stop != NO_STOP;
 	int size = l->size;
 	int blh = body_height(size), hlh = head_height(size);
-	int indent = size ? 20 : 16;
+	int indent = size == 2 ? 20 : size == 1 ? 16 : 14;
 	uint32_t pos = SPOT_POS(spot), len = L->src.len;
 	int st = SPOT_ST(spot);
 	bool mid = st & ST_MID;

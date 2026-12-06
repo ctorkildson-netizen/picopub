@@ -14,7 +14,8 @@
 #define SCR 320			/* the screen: 320 x 320 */
 #define TEXT_TOP 20		/* the text, between the header and footer */
 #define TEXT_BOTTOM 298
-#define SIZES 2
+#define SIZES 3			/* text sizes: 12, 14 and 17 pixels */
+#define SIZE_NORMAL 1		/* 14: also for the contents and messages */
 
 /* a spot, packed: the place in the low 24 bits, the state in the top 8 */
 typedef uint32_t spot_t;
@@ -34,7 +35,7 @@ typedef struct {
 
 typedef struct {
 	book_t *b;
-	int size;		/* 0 or 1 */
+	int size;		/* 0 (small) to SIZES - 1 */
 	colours_t c;
 	spot_t *pages;		/* where each page starts */
 	int npages;
