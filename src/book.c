@@ -158,7 +158,7 @@ void w_char(writer_t *w, unsigned cp)
 	if (cp >= 'A') { w->letters++; if (w->bold > 0) w->bold_letters++; if (w->ital > 0) w->ital_letters++; }
 	/* Some conversions (Baen's HTML, for one) move the space before an
 	   italic word to after it: "but<i>which one</i> ?".  Put it back. */
-	bool letter_now = (cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z') || cp >= 0xC0;
+	bool letter_now = (cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z') || (cp >= 0xC0 && cp < 0x250 && cp != 0xD7 && cp != 0xF7);
 	if (w->space && w->ital_on && w->ital == 0 && strchr(".,;:!?", (int)(cp < 128 ? cp : 1)))
 		w->space = false;			/* "one</i> ?" */
 	if (!w->space && !w->ital_on && w->ital > 0 && letter_now && w->last_letter)

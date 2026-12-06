@@ -6,7 +6,7 @@
  *   G   go to a page          I   light on dark, or dark on light
  *   + and -   bigger and smaller text             Esc   back to the list
  *   ? or F1   these keys
- * ("/" is kept for finding words, later.)
+ *   < and >   ten pages back or on                 /   find words (/ again: the next place)
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,6 +27,22 @@ static const colours_t light = { RGB(245, 244, 238), RGB(24, 24, 24), RGB(110, 1
 
 static int size = SIZE_NORMAL;
 static bool inverted = false;	/* dark text on light */
+
+/* A key pressed while a message is showing isn't lost: it's the next one
+   read. */
+static int held_key = K_NONE;
+
+static void pause_for(int ms)
+{
+	int k = pp_key(ms);
+	if (k != K_NONE) held_key = k;
+}
+
+static int next_key(int ms)
+{
+	if (held_key != K_NONE) { int k = held_key; held_key = K_NONE; return k; }
+	return pp_key(ms);
+}
 
 /* ---- little files ---- */
 
@@ -119,16 +135,25 @@ typedef struct {
 	bool unsaved;
 } rd_t;
 
+/* the header is quieter than the text, and ruled off from it, so the eye
+   doesn't take it for a first line */
 static void header(rd_t *r)
 {
 	colours_t c = col();
+	uint16_t quiet = inverted ? RGB(150, 150, 145) : RGB(90, 90, 90);
+	uint16_t rule = inverted ? RGB(215, 215, 210) : RGB(42, 42, 42);
 	int sh = small_height();
 	int i = book_toc_at(&r->b, SPOT_POS(r->l.pages[r->page]));
 	const char *t = i >= 0 ? r->b.toc[i].title : r->b.title;
 	fill_rect(0, 0, SCR, 3, c.bg);
-	draw_text(0, 3, sh + 2, 8, "", false, 0, c.dim, c.bg);
-	draw_text(8, 3, sh + 2, SCR - 8, t, false, 0, c.dim, c.bg);
-	fill_rect(0, 3 + sh + 2, SCR, TEXT_TOP - 3 - sh - 2, c.bg);
+	fill_rect(0, 3, 8, sh + 2, c.bg);
+	draw_text(8, 3, sh + 2, SCR - 8, t, false, 0, quiet, c.bg);
+	int y = 3 + sh + 2;
+	fill_rect(0, y, SCR, TEXT_TOP - 3 - y, c.bg);
+	fill_rect(0, TEXT_TOP - 3, 8, 1, c.bg);
+	fill_rect(8, TEXT_TOP - 3, SCR - 16, 1, rule);
+	fill_rect(SCR - 8, TEXT_TOP - 3, 8, 1, c.bg);
+	fill_rect(0, TEXT_TOP - 2, SCR, 2, c.bg);
 }
 
 static void footer(rd_t *r, const char *prompt)
@@ -245,6 +270,7 @@ static void turn_to(rd_t *r, int p)
 	if (p < 0) p = 0;
 	if (p >= r->l.npages) p = r->l.npages - 1;
 	if (p == r->page) return;
+	r->l.mark = r->l.mark_end = 0;		/* a word found is shown on its page only */
 	r->page = p;
 	r->turned = pp_ms();
 	r->unsaved = true;
@@ -266,7 +292,7 @@ static void contents(rd_t *r)
 {
 	if (r->b.ntoc == 0) {
 		footer(r, "This book has no contents list.");
-		pp_key(1500);
+		pause_for(1500);
 		footer(r, NULL);
 		return;
 	}
@@ -346,6 +372,58 @@ static void go_to(rd_t *r)
 	}
 }
 
+/* ---- finding words ---- */
+
+static char last_find[40];
+
+static void find(rd_t *r)
+{
+	char t[40];
+	snprintf(t, sizeof t, "%s", last_find);
+	int n = (int)strlen(t);
+	bool fresh = true;		/* typing replaces the last words; Enter keeps them */
+	for (;;) {
+		char prompt[64];
+		snprintf(prompt, sizeof prompt, "Find: %s_", t);
+		footer(r, prompt);
+		int k = pp_key(-1);
+		if (k == K_ESC) { footer(r, NULL); return; }
+		if (k == K_BS) { fresh = false; if (n) t[--n] = 0; continue; }
+		if (k == K_ENTER) break;
+		if (k >= 32 && k < 127) {
+			if (fresh) { n = 0; t[0] = 0; fresh = false; }
+			if (n < (int)sizeof t - 1) { t[n++] = (char)k; t[n] = 0; }
+		}
+	}
+	if (n == 0) { footer(r, NULL); return; }
+	/* the same words again: the next place after the one shown */
+	bool again = !strcmp(t, last_find) && r->l.mark != r->l.mark_end;
+	uint32_t from = again ? r->l.mark + 1 : SPOT_POS(r->l.pages[r->page]);
+	snprintf(last_find, sizeof last_find, "%s", t);
+	footer(r, "Finding...");
+	uint32_t end;
+	int32_t at = lay_find(&r->l, from, t, &end);
+	bool round = false;
+	if (at < 0 && from > 0) { at = lay_find(&r->l, 0, t, &end); round = at >= 0; }
+	if (at < 0 || (round && (uint32_t)at >= from)) {
+		char m[64];
+		snprintf(m, sizeof m, "Not found: %s", t);
+		footer(r, m);
+		pause_for(2000);
+		footer(r, NULL);
+		return;
+	}
+	int p = lay_page_of(&r->l, (uint32_t)at);
+	r->page = p;
+	r->turned = pp_ms();
+	r->unsaved = true;
+	r->l.mark = (uint32_t)at;
+	r->l.mark_end = end;
+	r->l.mark_bg = inverted ? RGB(250, 220, 120) : RGB(110, 85, 20);
+	show(r);
+	if (round) { footer(r, "Not found after here: back at the start."); pause_for(2000); footer(r, NULL); }
+}
+
 /* ---- help ---- */
 
 static void help(rd_t *r)
@@ -355,7 +433,9 @@ static void help(rd_t *r)
 		{ "Left, Up", "page before" },
 		{ "Home, End", "first page, last page" },
 		{ "C", "contents" },
+		{ "<  >", "ten pages back, on" },
 		{ "G", "go to a page" },
+		{ "/", "find words (again: next)" },
 		{ "+ and -", "text size" },
 		{ "I", "light or dark page" },
 		{ "Shift+F5", "screenshot" },
@@ -431,7 +511,7 @@ int reader_run(const char *path)
 			if (left <= 0) { save_place(r); continue; }
 			if (left < wait) wait = left;
 		}
-		int k = pp_key(wait);
+		int k = next_key(wait);
 		if (k != K_NONE) last_key = pp_ms();
 		if (k == K_NONE) {
 			if (pp_ms() - clock_shown >= 30000) { footer(r, NULL); clock_shown = pp_ms(); }
@@ -445,6 +525,9 @@ int reader_run(const char *path)
 		case 'c': case 'C': contents(r); break;
 		case 'g': case 'G': go_to(r); break;
 		case '?': case K_HELP: help(r); break;
+		case '/': find(r); break;
+		case '<': case ',': turn_to(r, r->page - 10); break;
+		case '>': case '.': turn_to(r, r->page + 10); break;
 		case 'i': case 'I': inverted = !inverted; save_settings(); show(r); break;
 		case '+': case '=': case '-': case '_': {
 			int want = size + (k == '+' || k == '=' ? 1 : -1);
@@ -468,7 +551,7 @@ int reader_run(const char *path)
 			char m[64];
 			snprintf(m, sizeof m, n ? "Saved %s" : "The screenshot wasn't saved.", n);
 			footer(r, m);
-			pp_key(1500);
+			pause_for(1500);
 			footer(r, NULL);
 			break;
 		}

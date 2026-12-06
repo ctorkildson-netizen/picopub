@@ -12,7 +12,7 @@
 #include "book.h"
 
 #define SCR 320			/* the screen: 320 x 320 */
-#define TEXT_TOP 20		/* the text, between the header and footer */
+#define TEXT_TOP 23		/* the text, between the header and footer */
 #define TEXT_BOTTOM 298
 #define SIZES 3			/* text sizes: 12, 14 and 17 pixels */
 #define SIZE_NORMAL 1		/* 14: also for the contents and messages */
@@ -39,6 +39,8 @@ typedef struct {
 	colours_t c;
 	spot_t *pages;		/* where each page starts */
 	int npages;
+	uint32_t mark, mark_end;	/* text to highlight (a word found), or mark == mark_end */
+	uint16_t mark_bg;
 } layout_t;
 
 /* the platform draws: w x h RGB565 pixels, row by row */
@@ -52,6 +54,11 @@ void lay_free(layout_t *l);
 int lay_page_of(const layout_t *l, uint32_t pos);
 /* draw page p's text (between TEXT_TOP and TEXT_BOTTOM) */
 void lay_draw(layout_t *l, int p);
+
+/* The next place at or after from where the words are, or -1; letters'
+   case and accents don't matter, nor line breaks and italics.  (needle:
+   kept bytes) */
+int32_t lay_find(layout_t *l, uint32_t from, const char *needle, uint32_t *end);
 
 /* drawing words elsewhere (the header, footer, contents, messages), in the
    small face (big = false) or the reading face of size; kept bytes */

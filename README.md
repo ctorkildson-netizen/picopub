@@ -27,8 +27,10 @@ The list shows the first 24 characters of each file's name, and sorts by name, s
 | Space, Right, Down, PgDn, Enter | next page |
 | Left, Up, PgUp, Backspace | previous page |
 | Home, End | first page, last page |
+| < and > | ten pages back, ten pages on |
 | C | contents: Up and Down to choose, Enter to go there, Esc to come back |
 | G | go to a page by number |
+| / | find words: type them and press Enter. The page with the next place they appear opens, with the words highlighted. Press / and Enter again for the place after that. Capitals and accents don't matter |
 | I | dark text on light, or light text on dark |
 | + and − | larger and smaller text |
 | ? or F1 | the keys, on screen |

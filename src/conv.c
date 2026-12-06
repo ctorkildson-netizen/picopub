@@ -73,6 +73,9 @@ typedef struct {
 	bool page_numbers;
 	unsigned last_page;	/* the last page number left out */
 	bool sampling;		/* counting: still in the first 64 KB */
+	bool titled;		/* a "Title:" line was found */
+	bool ital;		/* inside _italics_ */
+	bool indented;		/* (wrapped) the last line was indented */
 } txt_t;
 
 static bool letter(unsigned c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= 0xC0 && c < 0x250 && c != 0xD7 && c != 0xF7); }
@@ -168,14 +171,29 @@ static bool furniture(txt_t *t, const uint16_t *s, int n)
 	return i >= 0 && t->shorts[i].count >= 4;
 }
 
+/* Project Gutenberg's plain text marks italics _like this_ and writes a
+   dash as --: shown as italics and a dash. */
 static void emit(txt_t *t, const uint16_t *s, int n)
 {
-	for (int i = 0; i < n; i++) w_char(t->w, s[i]);
+	for (int i = 0; i < n; i++) {
+		unsigned c = s[i];
+		bool before = i > 0 && (letter(s[i - 1]) || (s[i - 1] >= '0' && s[i - 1] <= '9') || strchr(".,;:!?'\")", s[i - 1] < 128 ? (int)s[i - 1] : 1));
+		bool after = i + 1 < n && (letter(s[i + 1]) || (s[i + 1] >= '0' && s[i + 1] <= '9') || s[i + 1] == '"' || s[i + 1] == '\'');
+		if (c == '_' && !before && after && !t->ital) { w_italic(t->w, true); t->ital = true; continue; }
+		if (c == '_' && before && !after && t->ital) { w_italic(t->w, false); t->ital = false; continue; }
+		if (c == '-' && i + 1 < n && s[i + 1] == '-' && !(i + 2 < n && s[i + 2] == '-') && !(i > 0 && s[i - 1] == '-')) {
+			w_char(t->w, 0x2014);
+			i++;
+			continue;
+		}
+		w_char(t->w, c);
+	}
 }
 
 static void end_line(txt_t *t)
 {
 	writer_t *w = t->w;
+	if (t->ital && !t->wrapped) { w_italic(w, false); t->ital = false; }
 	int n = t->n;
 	while (n && (t->line[n - 1] == ' ' || t->line[n - 1] == '\t' || t->line[n - 1] == '\r')) n--;
 	int i = 0;
@@ -186,8 +204,10 @@ static void end_line(txt_t *t)
 	t->long_line = false;
 	if (blank) {
 		t->blanks++;
+		t->indented = false;
 		if (t->wrapped) {
 			if (t->para) { w_para(w, 0); t->para = false; }
+			if (t->ital) { w_italic(w, false); t->ital = false; }
 			if (t->blanks == 3) w_gap(w);
 		} else if (t->blanks == 1) w_gap(w);
 		t->hyphen = false;
@@ -220,7 +240,10 @@ static void end_line(txt_t *t)
 		return;
 	}
 	/* wrapped: this line carries on the paragraph */
-	if (t->para && i > 0) w_para(w, 0);		/* indented: a new paragraph */
+	/* indented after a line that wasn't: a new paragraph (a block of
+	   indented lines, like a quotation, is one paragraph) */
+	if (t->para && i > 0 && !t->indented) w_para(w, 0);
+	t->indented = i > 0;
 	if (t->hyphen) {
 		if (lower(t->line[i])) ;		/* "dis-" + "tinction" */
 		else { w_char(w, '-'); w_char(w, ' '); }
@@ -258,6 +281,21 @@ static void count_line(txt_t *t)
 	int n = t->n, i = 0;
 	while (n && (t->line[n - 1] == ' ' || t->line[n - 1] == '\t')) n--;
 	while (i < n && (t->line[i] == ' ' || t->line[i] == '\t')) i++;
+	/* a Project Gutenberg text says its title near the top */
+	static const uint16_t tag[] = { 'T', 'i', 't', 'l', 'e', ':' };
+	if (!t->titled && t->lines < 300 && n - i > 7 && !memcmp(t->line + i, tag, sizeof tag)) {
+		char u[TITLE_MAX * 3 + 1];
+		int k = 0;
+		for (int j = i + 6; j < n && k < TITLE_MAX * 3 - 3; j++) {
+			unsigned c = t->line[j];
+			if (c < 0x80) u[k++] = (char)c;
+			else if (c < 0x800) { u[k++] = (char)(0xC0 | c >> 6); u[k++] = (char)(0x80 | (c & 0x3F)); }
+			else { u[k++] = (char)(0xE0 | c >> 12); u[k++] = (char)(0x80 | ((c >> 6) & 0x3F)); u[k++] = (char)(0x80 | (c & 0x3F)); }
+		}
+		u[k] = 0;
+		w_title(t->w, u);
+		t->titled = true;
+	}
 	if (t->sampling) {			/* the first 64 KB decide the kind */
 		t->lines++;
 		if (i == n) t->blank_lines++;

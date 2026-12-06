@@ -8,7 +8,7 @@
 #define MARGIN 8
 #define WIDTH (SCR - 2 * MARGIN)
 #define MAXL 220		/* characters on a line, at most */
-#define LAYOUT_VERSION 2
+#define LAYOUT_VERSION 3
 
 /* ---- faces ---- */
 
@@ -139,6 +139,7 @@ static int at(src_t *s, uint32_t pos)
 
 typedef struct {
 	uint8_t ch[MAXL], st[MAXL];
+	uint32_t at[MAXL];	/* where each character is in the text */
 	int n;
 	int width;		/* in pixels */
 } line_t;
@@ -198,6 +199,7 @@ static uint32_t lay_line(lay_t *L, uint32_t pos, int *st, int kind, int indent, 
 			} else if (ln->n == 0) {	/* one character wider than the line */
 				ln->ch[0] = (uint8_t)c;
 				ln->st[0] = (uint8_t)s;
+				ln->at[0] = pos;
 				ln->n = 1;
 				x4 += a;
 				pos++;
@@ -206,6 +208,7 @@ static uint32_t lay_line(lay_t *L, uint32_t pos, int *st, int kind, int indent, 
 		}
 		ln->ch[ln->n] = (uint8_t)c;
 		ln->st[ln->n] = (uint8_t)s;
+		ln->at[ln->n] = pos;
 		ln->n++;
 		x4 += a;
 		pos++;
@@ -235,8 +238,16 @@ static void draw_line(lay_t *L, const line_t *ln, int kind, int indent, int y, i
 	int x4 = (MARGIN + (kind ? (WIDTH - ln->width) / 2 : indent)) * 4;
 	for (int i = 0; i < ln->n; i++) {
 		const rfont_t *f = hf ? hf : body_face(size, shown(L, ln->st[i]));
-		if (ln->ch[i] != ' ') draw_glyph(f, ln->ch[i], x4, top, SCR, lh, l->c.fg, l->c.bg);
-		x4 += glyph(f, ln->ch[i])->adv4;
+		int adv4 = glyph(f, ln->ch[i])->adv4;
+		uint16_t bg = l->c.bg;
+		if (ln->at[i] >= l->mark && ln->at[i] < l->mark_end) {	/* a word found */
+			bg = l->mark_bg;
+			int x0 = x4 / 4, x1 = (x4 + adv4 + 3) / 4;
+			for (int yy = 0; yy < lh; yy++)
+				for (int xx = x0; xx < x1 && xx < SCR; xx++) px[yy * SCR + xx] = bg;
+		}
+		if (ln->ch[i] != ' ') draw_glyph(f, ln->ch[i], x4, top, SCR, lh, l->c.fg, bg);
+		x4 += adv4;
 	}
 	pp_blit(0, y, SCR, lh, px);
 }
@@ -447,4 +458,50 @@ void lay_draw(layout_t *l, int p)
 	lay_t L = { .l = l, .src = { .f = l->b->f, .len = l->b->len }, .flags = l->b->flags };
 	uint32_t stop = p + 1 < l->npages ? SPOT_POS(l->pages[p + 1]) : l->b->len;
 	lay_page(&L, l->pages[p], stop);
+}
+
+/* ---- finding words ---- */
+
+/* a kept byte as it's compared: lower case, without its accent */
+static uint8_t plain(uint8_t b)
+{
+	static const char lat[] =	/* 0xC0..0xFF */
+		"aaaaaaaceeeeiiiidnooooo*ouuuuyts"
+		"aaaaaaaceeeeiiiidnooooo/ouuuuyty";
+	if (b >= 'A' && b <= 'Z') return (uint8_t)(b + 32);
+	if (b >= 0xC0) return (uint8_t)lat[b - 0xC0];
+	if (b == 0x91 || b == 0x92) return '\'';
+	if (b == 0x93 || b == 0x94) return '"';
+	if (b == 0x96 || b == 0x97) return '-';
+	if (b == 0xA0 || b == '\n' || b == K_BR) return ' ';
+	return b;
+}
+
+int32_t lay_find(layout_t *l, uint32_t from, const char *needle, uint32_t *end)
+{
+	lay_t L = { .l = l, .src = { .f = l->b->f, .len = l->b->len } };
+	int n = (int)strlen(needle);
+	if (n == 0) return -1;
+	uint8_t first = plain((uint8_t)needle[0]);
+	for (uint32_t pos = from; pos < l->b->len; pos++) {
+		int c = at(&L.src, pos);
+		if (c < 0) break;
+		if (plain((uint8_t)c) != first) continue;
+		/* the rest, passing over italic and bold codes, and the codes
+		   that start a paragraph */
+		uint32_t p = pos + 1;
+		int i = 1;
+		while (i < n) {
+			int d = at(&L.src, p);
+			if (d < 0) break;
+			if (d < 32 && d != '\n' && d != K_BR) { p++; continue; }
+			uint8_t pd = plain((uint8_t)d);
+			if (pd != plain((uint8_t)needle[i])) break;
+			p++;
+			i++;
+			if (pd == ' ') while ((d = at(&L.src, p)) >= 0 && (d < 32 || plain((uint8_t)d) == ' ')) p++;
+		}
+		if (i == n) { *end = p; return (int32_t)pos; }
+	}
+	return -1;
 }
