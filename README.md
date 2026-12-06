@@ -31,6 +31,7 @@ The list shows the first 24 characters of each file's name, and sorts by name, s
 | G | go to a page by number |
 | I | dark text on light, or light text on dark |
 | + and − | larger and smaller text |
+| ? or F1 | the keys, on screen |
 | Shift+F5 | screenshot to `/screenshots` |
 | Esc | back to the list of books |
 

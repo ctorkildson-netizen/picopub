@@ -11,6 +11,7 @@ enum {
 	K_BS = 8, K_ENTER = 13, K_ESC = 27,
 	K_UP = 0x100, K_DOWN, K_LEFT, K_RIGHT, K_HOME, K_END, K_PGUP, K_PGDN,
 	K_SHOT,			/* Shift+F5: a screenshot */
+	K_HELP,			/* F1 */
 	K_NONE = -1		/* pp_key() timed out */
 };
 

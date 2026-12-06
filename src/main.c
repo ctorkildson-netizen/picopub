@@ -48,6 +48,7 @@ static int translate(int c)
 	case KEY_PAGE_UP: return K_PGUP;
 	case KEY_PAGE_DOWN: return K_PGDN;
 	case KEY_F10: return K_SHOT;	/* Shift+F5 */
+	case KEY_F1: return K_HELP;
 	}
 	if (c >= 0x20 && c < 0x7F) return c;
 	return K_NONE;

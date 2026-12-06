@@ -5,6 +5,7 @@
  *   Home, End    the first page, the last         C   contents
  *   G   go to a page          I   light on dark, or dark on light
  *   + and -   bigger and smaller text             Esc   back to the list
+ *   ? or F1   these keys
  * ("/" is kept for finding words, later.)
  */
 #include <stdio.h>
@@ -345,6 +346,43 @@ static void go_to(rd_t *r)
 	}
 }
 
+/* ---- help ---- */
+
+static void help(rd_t *r)
+{
+	static const char *const keys[][2] = {
+		{ "Space, Right", "next page" },
+		{ "Left, Up", "page before" },
+		{ "Home, End", "first page, last page" },
+		{ "C", "contents" },
+		{ "G", "go to a page" },
+		{ "+ and -", "text size" },
+		{ "I", "light or dark page" },
+		{ "Shift+F5", "screenshot" },
+		{ "Esc", "the list of books" },
+		{ "? or F1", "these keys" },
+	};
+	colours_t c = col();
+	int h = body_height(SIZE_NORMAL), sh = small_height();
+	int n = (int)(sizeof keys / sizeof keys[0]);
+	int top = TEXT_TOP + 4;
+	fill_rect(0, 0, SCR, 3, c.bg);
+	draw_text(8, 3, sh + 2, SCR - 8, "Keys", false, 0, c.dim, c.bg);
+	fill_rect(0, 3, 8, sh + 2, c.bg);
+	fill_rect(0, 3 + sh + 2, SCR, top - 3 - sh - 2, c.bg);
+	for (int i = 0; i < n; i++) {
+		int y = top + i * h;
+		draw_text(0, y, h, 8, "", false, 0, c.fg, c.bg);
+		draw_text(8, y, h, 124, keys[i][0], true, SIZE_NORMAL, c.fg, c.bg);
+		draw_text(132, y, h, SCR - 132, keys[i][1], true, SIZE_NORMAL, c.dim, c.bg);
+	}
+	int y = top + n * h;
+	if (y < TEXT_BOTTOM) fill_rect(0, y, SCR, TEXT_BOTTOM - y, c.bg);
+	footer(r, "Press any key to go back.");
+	pp_key(-1);
+	show(r);
+}
+
 /* ---- reading ---- */
 
 int reader_run(const char *path)
@@ -406,6 +444,7 @@ int reader_run(const char *path)
 		case K_END: turn_to(r, r->l.npages - 1); break;
 		case 'c': case 'C': contents(r); break;
 		case 'g': case 'G': go_to(r); break;
+		case '?': case K_HELP: help(r); break;
 		case 'i': case 'I': inverted = !inverted; save_settings(); show(r); break;
 		case '+': case '=': case '-': case '_': {
 			int want = size + (k == '+' || k == '=' ? 1 : -1);
