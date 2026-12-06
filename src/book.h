@@ -29,7 +29,7 @@ enum {
 
 #define BOOK_DIR "/books/.picopub"
 #define BOOK_HEADER 64
-#define BOOK_VERSION 2
+#define BOOK_VERSION 3
 #define BOOK_NO_BOLD 1		/* (flags) leave bold out when showing it */
 #define BOOK_FLIP_ITALIC 2	/* (flags) nearly all italic: show it upright, and the rest italic */
 #define TOC_MAX 1000

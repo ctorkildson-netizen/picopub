@@ -34,6 +34,7 @@ struct writer {
 	uint32_t hstart;	/* where the paragraph in hand began */
 	char title[TITLE_MAX + 1];
 	uint32_t unknown, letters, bold_letters, ital_letters;
+	bool last_letter;	/* the last character kept was a letter */
 	bool guess;		/* ordinary paragraphs may be headings: see w_guess_headings */
 	bool holding;		/* the paragraph in hand is in hold[], not yet kept */
 	uint8_t hold[HOLD];
@@ -137,6 +138,7 @@ static void start_para(writer_t *w)
 	w->last_gap = false;
 	w->space = false;
 	w->ital_on = w->bold_on = false;
+	w->last_letter = false;
 	w->hn = 0;
 }
 
@@ -154,6 +156,13 @@ void w_char(writer_t *w, unsigned cp)
 	if (n < 0) { b[0] = '?'; n = 1; w->unknown++; }
 	start_para(w);
 	if (cp >= 'A') { w->letters++; if (w->bold > 0) w->bold_letters++; if (w->ital > 0) w->ital_letters++; }
+	/* Some conversions (Baen's HTML, for one) move the space before an
+	   italic word to after it: "but<i>which one</i> ?".  Put it back. */
+	bool letter_now = (cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z') || cp >= 0xC0;
+	if (w->space && w->ital_on && w->ital == 0 && strchr(".,;:!?", (int)(cp < 128 ? cp : 1)))
+		w->space = false;			/* "one</i> ?" */
+	if (!w->space && !w->ital_on && w->ital > 0 && letter_now && w->last_letter)
+		w->space = true;			/* "but<i>which" */
 	if (w->space) {
 		put(w, ' ');
 		if (w->kind && w->hn < TITLE_MAX) w->hbuf[w->hn++] = ' ';
@@ -161,6 +170,7 @@ void w_char(writer_t *w, unsigned cp)
 	}
 	if ((w->ital > 0) != w->ital_on) { w->ital_on = !w->ital_on; put(w, w->ital_on ? K_ION : K_IOFF); }
 	if ((w->bold > 0) != w->bold_on) { w->bold_on = !w->bold_on; put(w, w->bold_on ? K_BON : K_BOFF); }
+	w->last_letter = letter_now;
 	for (int i = 0; i < n; i++) {
 		put(w, b[i]);
 		if (w->kind && w->hn < TITLE_MAX) w->hbuf[w->hn++] = (char)b[i];
