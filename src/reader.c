@@ -174,11 +174,36 @@ static void footer(rd_t *r, const char *prompt)
 	int w = draw_text(0, y, sh + 2, 8, "", false, 0, c.dim, c.bg);
 	(void)w;
 	draw_text(8, y, sh + 2, 200, left, false, 0, prompt ? c.fg : c.dim, c.bg);
+	/* on the right: the battery, then the time */
+	fill_rect(208, y, SCR - 208, sh + 2, c.bg);
+	int x = SCR - 8;
 	if (pp_clock(clock)) {
 		int cw = text_width(clock, (int)strlen(clock), false, 0);
-		draw_text(208, y, sh + 2, SCR - 208 - 8 - cw, "", false, 0, c.dim, c.bg);
-		draw_text(SCR - 8 - cw, y, sh + 2, cw + 8, clock, false, 0, c.dim, c.bg);
-	} else draw_text(208, y, sh + 2, SCR - 208, "", false, 0, c.dim, c.bg);
+		x -= cw;
+		draw_text(x, y, sh + 2, cw, clock, false, 0, c.dim, c.bg);
+		x -= 10;
+	}
+	int pct;
+	bool charging;
+	if (pp_battery(&pct, &charging)) {
+		char b[8];
+		snprintf(b, sizeof b, charging ? "%d%%+" : "%d%%", pct);
+		int bw = text_width(b, (int)strlen(b), false, 0);
+		x -= bw;
+		draw_text(x, y, sh + 2, bw, b, false, 0, c.dim, c.bg);
+		/* a little battery: 14 x 8, its tip on the right, filled as far as it's charged */
+		x -= 4 + 16;
+		int by = y + (sh + 2 - 8) / 2;
+		uint16_t low = inverted ? RGB(200, 60, 40) : RGB(220, 90, 60);
+		uint16_t ink = pct <= 15 && !charging ? low : c.dim;
+		fill_rect(x, by, 14, 1, ink);
+		fill_rect(x, by + 7, 14, 1, ink);
+		fill_rect(x, by, 1, 8, ink);
+		fill_rect(x + 13, by, 1, 8, ink);
+		fill_rect(x + 14, by + 2, 2, 4, ink);
+		int f = (12 * pct + 50) / 100;
+		if (f > 0) fill_rect(x + 1, by + 1, f, 6, ink);
+	}
 	int bottom = y + sh + 2;
 	if (bottom < SCR) fill_rect(0, bottom, SCR, SCR - bottom, c.bg);
 }

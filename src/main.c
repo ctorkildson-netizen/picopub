@@ -92,6 +92,16 @@ bool pp_date(char out[16])
 	return true;
 }
 
+bool pp_battery(int *percent, bool *charging)
+{
+	uint8_t b = sb_read_battery();	/* the charge, with the top bit set while charging */
+	if (b == 0) return false;	/* no answer from the keyboard chip */
+	*percent = b & 0x7F;
+	if (*percent > 100) *percent = 100;
+	*charging = b & 0x80;
+	return true;
+}
+
 bool pp_power_off(void)
 {
 	if (!sb_is_power_off_supported()) return false;
