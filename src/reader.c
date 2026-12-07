@@ -526,9 +526,14 @@ int reader_run(const char *path)
 		if (pp_ms() - last_key >= IDLE_OFF) {
 			/* left on: keep the place and switch off, as a Kindle would */
 			save_place(r);
-			message("Switching off to save the battery.", "Your place is kept.", -1);
-			if (pp_power_off()) for (;;) pp_key(-1);
-			last_key = pp_ms();	/* it can't: carry on */
+			message("Switching off to save the battery.", "Press a key to keep reading.", -1);
+			if (pp_key(3000) == K_NONE) {
+				/* a dark screen first: one switched off with a page on it
+				   can show a faint ghost of the page for a while */
+				fill_rect(0, 0, SCR, SCR, 0);
+				if (pp_power_off()) for (;;) pp_key(-1);
+			}
+			last_key = pp_ms();	/* a key, or it can't switch off: carry on */
 			show(r);
 		}
 		if (r->unsaved) {
