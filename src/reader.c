@@ -8,6 +8,7 @@
  *   ? or F1   these keys
  *   < and >   ten pages back or on                 /   find words (/ again: the next place)
  */
+#include "version.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -472,7 +473,7 @@ static void help(rd_t *r)
 	int n = (int)(sizeof keys / sizeof keys[0]);
 	int top = TEXT_TOP + 4;
 	fill_rect(0, 0, SCR, 3, c.bg);
-	draw_text(8, 3, sh + 2, SCR - 8, "Keys", false, 0, c.dim, c.bg);
+	draw_text(8, 3, sh + 2, SCR - 8, "Keys  (PicoPub " PICOPUB_VERSION ")", false, 0, c.dim, c.bg);
 	fill_rect(0, 3, 8, sh + 2, c.bg);
 	fill_rect(0, 3 + sh + 2, SCR, top - 3 - sh - 2, c.bg);
 	for (int i = 0; i < n; i++) {

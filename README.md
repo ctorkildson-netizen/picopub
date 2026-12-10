@@ -16,6 +16,8 @@ PicoPub opens the last book you read, at the page you were on. Esc goes to the l
 
 To start reading as soon as the PicoCalc is switched on, put `picopub` as the last line of `/etc/profile`.
 
+Two books to start with, from Project Gutenberg, come with each release as `sample-books.zip`: Edgar Rice Burroughs's *A Princess of Mars* (EPUB) and Mark Twain's *A Connecticut Yankee in King Arthur's Court* (plain text). Unzip it onto the card and they land in `/books`.
+
 ## Naming your books
 
 The list shows the first 24 characters of each file's name, and sorts by name, so a consistent pattern helps: **Author - Title** (`Gibson, William - Neuromancer.epub`), with a series number if you like (`Wells, Martha - Murderbot 1 - All Systems Red.epub`). The panel on the right shows the whole title, when you last read the book, and the page you reached.
