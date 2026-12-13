@@ -14,8 +14,6 @@ PicoPub opens the last book you read, at the page you were on. Esc goes to the l
 
     picopub /books/neuromancer.epub
 
-To start reading as soon as the PicoCalc is switched on, put `picopub` as the last line of `/etc/profile`.
-
 Two books to start with, from Project Gutenberg, come with each release as `sample-books.zip`: Edgar Rice Burroughs's *A Princess of Mars* (EPUB) and Mark Twain's *A Connecticut Yankee in King Arthur's Court* (plain text). Unzip it onto the card and they land in `/books`.
 
 ## Naming your books
